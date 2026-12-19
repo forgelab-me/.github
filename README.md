@@ -61,4 +61,4 @@ With `bump: auto`, the commits since the last tag decide the bump: `feat` is a m
 }
 ```
 
-Updates run every day before 6am (America/Toronto), wait three days after publication, use semantic commits (`security` for vulnerability fixes), pin GitHub Actions to digests, and merge by themselves when CI is green except for major versions.
+Updates run every night between 10pm and 6am (America/Toronto), wait three days after publication, use semantic commits (`security` for vulnerability fixes), pin GitHub Actions to digests, and merge by themselves when CI is green except for major versions.
