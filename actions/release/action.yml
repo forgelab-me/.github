@@ -32,6 +32,9 @@ inputs:
   dispatch:
     description: "Workflows to start on the tag, separated by commas (e.g. docker.yml,publish.yml)"
     default: ""
+  paths:
+    description: "Only count the commits that touch these paths, separated by commas (a monorepo component, e.g. src/server). Empty = every commit."
+    default: ""
   bump-command:
     description: "Shell command run before the commit, with $VERSION and $TAG (e.g. to write the version into a file)"
     default: ""
@@ -64,4 +67,5 @@ runs:
         RELEASE_CREATE_RELEASE: ${{ inputs.create-release }}
         RELEASE_DISPATCH: ${{ inputs.dispatch }}
         RELEASE_BUMP_COMMAND: ${{ inputs.bump-command }}
+        RELEASE_PATHS: ${{ inputs.paths }}
       run: python3 "${{ github.action_path }}/release.py"

@@ -46,7 +46,7 @@ jobs:
           dispatch: build.yml
 ```
 
-Inputs: `bump`, `version`, `changelog`, `tag-prefix` (default `v`), `branch`, `dry-run` (default `true`), `ci-check` (`required`, `warn` or `skip`), `create-release`, `dispatch`, `bump-command` (shell command run before the release commit, with `$VERSION` and `$TAG`), `token`.
+Inputs: `bump`, `version`, `changelog`, `tag-prefix` (default `v`), `branch`, `dry-run` (default `true`), `ci-check` (`required`, `warn` or `skip`), `create-release`, `dispatch`, `bump-command` (shell command run before the release commit, with `$VERSION` and `$TAG`), `paths` (only count the commits that touch these paths, for a component of a monorepo), `token`.
 
 Tags pushed with the workflow token do not start other workflows, so the workflows listed in `dispatch` are started explicitly on the new tag. They need a `workflow_dispatch` trigger.
 

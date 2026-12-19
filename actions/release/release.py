@@ -229,9 +229,10 @@ def latest_tag(ctx: Ctx, prefix: str) -> Tuple[Optional[str], Version]:
     return best
 
 
-def commits_since(ctx: Ctx, tag: Optional[str]) -> List[Commit]:
+def commits_since(ctx: Ctx, tag: Optional[str], paths: Optional[List[str]] = None) -> List[Commit]:
     rng = [f"{tag}..HEAD"] if tag else []
-    raw = ctx.git("log", *rng, "--no-merges", "--format=%H%x1f%an%x1f%s%x1f%b%x1e")
+    limit = ["--", *paths] if paths else []
+    raw = ctx.git("log", *rng, "--no-merges", "--format=%H%x1f%an%x1f%s%x1f%b%x1e", *limit)
     out = []
     for rec in raw.split("\x1e"):
         rec = rec.strip("\n")
@@ -291,6 +292,8 @@ def parse_args(argv, env):
     p.add_argument("--create-release", default=truthy(e("RELEASE_CREATE_RELEASE", "true")),
                    action=argparse.BooleanOptionalAction)
     p.add_argument("--dispatch", default=e("RELEASE_DISPATCH") or "", help="workflows to start on the tag, separated by commas or newlines")
+    p.add_argument("--paths", default=e("RELEASE_PATHS") or "",
+                   help="only count the commits that touch these paths (a monorepo component), separated by commas or newlines")
     p.add_argument("--bump-command", default=e("RELEASE_BUMP_COMMAND") or "",
                    help="shell command run before the commit, with $VERSION and $TAG; the files it changes are included")
     p.add_argument("--date", default=e("RELEASE_DATE") or "")
@@ -332,9 +335,11 @@ def run(args, env) -> int:
     old_tag, cur = latest_tag(ctx, args.tag_prefix)
     if old_tag and not ctx.git_ok("merge-base", "--is-ancestor", old_tag, "HEAD"):
         raise ReleaseError(f"Tag {old_tag} is not an ancestor of HEAD: unexpected history.")
-    commits = [c for c in commits_since(ctx, old_tag) if not c.is_release]
+    paths = [x.strip() for x in re.split(r"[,\n]", args.paths) if x.strip()]
+    commits = [c for c in commits_since(ctx, old_tag, paths) if not c.is_release]
     if not commits:
-        raise ReleaseError(f"No commit since {old_tag or 'the beginning'}: nothing to publish.")
+        raise ReleaseError(f"No commit since {old_tag or 'the beginning'}"
+                           f"{' in ' + ', '.join(paths) if paths else ''}: nothing to publish.")
     suggestion, why = suggest_bump(commits, cur)
     unconventional = [c for c in commits if not c.type]
     if unconventional:
@@ -458,6 +463,8 @@ def render_plan(old_tag, tag, how, commits, args, ci_line, warnings, notes) -> s
         out.append(f"- Workflows started after the tag: {args.dispatch.strip().replace(chr(10), ', ')}")
     if args.bump_command:
         out.append(f"- Bump command: `{args.bump_command}`")
+    if args.paths.strip():
+        out.append(f"- Commits limited to: {', '.join(x.strip() for x in re.split(r'[,\n]', args.paths) if x.strip())}")
     out.append(f"- GitHub release: {'yes' if args.create_release else 'no (handled by your workflows)'}")
     for w in warnings:
         out.append(f"- Warning: {w}")

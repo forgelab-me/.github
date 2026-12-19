@@ -148,6 +148,7 @@ class Integration(unittest.TestCase):
             f.write(content)
 
     def commit(self, msg, name="f.txt"):
+        os.makedirs(os.path.dirname(os.path.join(self.work, name)), exist_ok=True)
         with open(os.path.join(self.work, name), "a") as f:
             f.write(msg + "\n")
         sh("git", "add", "-A", cwd=self.work)
@@ -347,6 +348,23 @@ class Integration(unittest.TestCase):
         self.assertIn("`server-v1.7.0` -> **`server-v1.7.1`**", out)
         code, out, _ = self.release("--dry-run")  # prefix v : ignore '1.13.0', trouve v1.0.0
         self.assertIn("`v1.0.0` -> **`v1.0.1`**", out)
+
+    def test_paths_limit_the_commits_that_count(self):
+        self.commit("feat: elsewhere", "other/f.txt")
+        self.commit("fix: in the component", "comp/f.txt")
+        self.push()
+        code, out, err = self.release("--paths", "comp", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("-> **`v1.0.1`**", out)            # the feat outside comp/ is ignored
+        self.assertIn("Commits since: 1", out)
+        self.assertIn("Commits limited to: comp", out)
+        code, out, _ = self.release("--paths", "other, comp", "--dry-run")
+        self.assertIn("-> **`v1.1.0`**", out)            # both count: the feat makes it a minor
+        code, _, err = self.release("--paths", "nothing-here", "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("No commit since v1.0.0 in nothing-here", err)
+        code, out, _ = self.release("--dry-run")          # no paths: every commit counts
+        self.assertIn("-> **`v1.1.0`**", out)
 
     def test_first_release_without_tag(self):
         sh("git", "tag", "-d", "v1.0.0", cwd=self.work)
