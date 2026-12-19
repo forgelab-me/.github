@@ -1,50 +1,50 @@
 name: Release
 description: >
-  Publie une version à partir de la section [Unreleased] de CHANGELOG.md : mise à jour du changelog,
-  commit, tag annoté, release GitHub, puis lancement des workflows de build/publication sur le tag.
+  Publishes a version from the [Unreleased] section of CHANGELOG.md: changelog update, commit,
+  annotated tag, GitHub release, then starts the build/publish workflows on the tag.
 author: forgelab-me
 
 inputs:
   bump:
-    description: "auto (d'après les commits), patch, minor ou major"
+    description: "auto (from the commits), patch, minor or major"
     default: auto
   version:
-    description: "Version explicite (ex. 1.4.0). Prioritaire sur bump."
+    description: "Explicit version (e.g. 1.4.0). Takes precedence over bump."
     default: ""
   changelog:
-    description: Chemin du changelog
+    description: Path of the changelog
     default: CHANGELOG.md
   tag-prefix:
-    description: "Préfixe des tags (v, ou server-v pour un composant, ou vide)"
+    description: "Tag prefix (v, or server-v for a component, or empty)"
     default: "v"
   branch:
-    description: Branche autorisée pour une release (défaut = branche par défaut du dépôt)
+    description: Branch a release may be made from (default = the repository's default branch)
     default: ""
   dry-run:
-    description: "true = simulation, rien n'est écrit ni poussé"
+    description: "true = dry run, nothing is written or pushed"
     default: "true"
   ci-check:
-    description: "required (bloque si la CI n'est pas verte), warn ou skip"
+    description: "required (blocks unless CI is green), warn or skip"
     default: required
   create-release:
-    description: "true = crée la release GitHub avec le texte du changelog. false si un de vos workflows la crée déjà."
+    description: "true = create the GitHub release with the changelog text. false if one of your workflows already creates it."
     default: "true"
   dispatch:
-    description: "Workflows à lancer sur le tag, séparés par des virgules (ex. docker.yml,publish.yml)"
+    description: "Workflows to start on the tag, separated by commas (e.g. docker.yml,publish.yml)"
     default: ""
   bump-command:
-    description: "Commande shell exécutée avant le commit, avec $VERSION et $TAG (ex. pour écrire la version dans un fichier)"
+    description: "Shell command run before the commit, with $VERSION and $TAG (e.g. to write the version into a file)"
     default: ""
   token:
-    description: Jeton GitHub
+    description: GitHub token
     default: ${{ github.token }}
 
 outputs:
   version:
-    description: Version publiée, sans préfixe
+    description: Version published, without the prefix
     value: ${{ steps.release.outputs.version }}
   tag:
-    description: Tag créé
+    description: Tag created
     value: ${{ steps.release.outputs.tag }}
 
 runs:

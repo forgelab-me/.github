@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-release.py - publie une version : changelog, commit, tag, release GitHub, déclenchement des builds.
+release.py - publishes a version: changelog, commit, tag, GitHub release, build workflows.
 
-Flux (voir README.md) :
-  1. vérifie : bonne branche, arbre propre, à jour avec origin, CI verte, tag libre
-  2. calcule la version (bump auto d'après les commits, ou explicite)
-  3. transforme "## [Unreleased]" de CHANGELOG.md en "## [X.Y.Z] - date" (et recrée un Unreleased vide)
-  4. commit "chore(release): vX.Y.Z", tag annoté, push atomique
-  5. crée la release GitHub (texte = la section du changelog)
-  6. lance les workflows de build/publication sur le tag (workflow_dispatch)
+Flow (see the README):
+  1. checks: right branch, clean tree, up to date with origin, green CI, free tag
+  2. works out the version (automatic bump from the commits, or explicit)
+  3. turns "## [Unreleased]" in CHANGELOG.md into "## [X.Y.Z] - date" (and recreates an empty Unreleased)
+  4. commit "chore(release): vX.Y.Z", annotated tag, atomic push
+  5. creates the GitHub release (text = the changelog section)
+  6. starts the build/publish workflows on the tag (workflow_dispatch)
 
-Bibliothèque standard uniquement. Les réglages viennent des options ou des variables RELEASE_* (action.yml).
---dry-run n'écrit, ne commite et ne pousse rien.
+Standard library only. Settings come from the options or the RELEASE_* variables (action.yml).
+--dry-run writes, commits and pushes nothing.
 """
 import argparse
 import datetime as dt
@@ -27,7 +27,7 @@ Version = Tuple[int, int, int]
 
 
 class ReleaseError(Exception):
-    """Erreur attendue, message destiné à l'utilisateur."""
+    """Expected error, with a message meant for the user."""
 
 
 # --------------------------------------------------------------------------- commits
@@ -68,16 +68,16 @@ def parse_commit(sha: str, author: str, subject: str, body: str) -> Commit:
 
 
 def suggest_bump(commits: List[Commit], current: Version) -> Tuple[str, str]:
-    """Retourne (patch|minor|major|none, raison)."""
+    """Returns (patch|minor|major|none, reason)."""
     if any(c.breaking for c in commits):
-        return ("minor" if current[0] == 0 else "major"), "changement incompatible (!/BREAKING CHANGE)"
+        return ("minor" if current[0] == 0 else "major"), "breaking change (!/BREAKING CHANGE)"
     if any(c.type in MINOR_TYPES for c in commits):
         n = sum(c.type in MINOR_TYPES for c in commits)
         return "minor", f"{n} feat"
     if any(c.type in PATCH_TYPES for c in commits):
         n = sum(c.type in PATCH_TYPES for c in commits)
         return "patch", f"{n} fix/security/perf/refactor/deps"
-    return "none", "aucun commit feat/fix/security/perf/refactor/deps"
+    return "none", "no feat/fix/security/perf/refactor/deps commit"
 
 
 # --------------------------------------------------------------------------- versions
@@ -113,8 +113,8 @@ def _has_content(lines: List[str]) -> bool:
 def locate_unreleased(lines: List[str]) -> Tuple[int, int]:
     start = next((i for i, l in enumerate(lines) if UNRELEASED_RE.match(l)), None)
     if start is None:
-        raise ReleaseError("CHANGELOG.md n'a pas de section '## [Unreleased]'. Ajoutez-la sous l'introduction, "
-                           "puis notez-y vos changements.")
+        raise ReleaseError("CHANGELOG.md has no '## [Unreleased]' section. Add it under the introduction, "
+                           "then note your changes in it.")
     in_fence, end = False, len(lines)
     for j in range(start + 1, len(lines)):
         if FENCE_RE.match(lines[j]):
@@ -172,14 +172,14 @@ def read_unreleased(text: str) -> List[str]:
 
 
 def release_changelog(text: str, version: str, date: str, new_tag: str, old_tag: Optional[str]) -> Tuple[str, str]:
-    """Retourne (nouveau texte du fichier, notes de release)."""
+    """Returns (new file text, release notes)."""
     eol = "\r\n" if "\r\n" in text else "\n"
     lines = text.replace("\r\n", "\n").split("\n")
     start, end = locate_unreleased(lines)
     body = lines[start + 1:end]
     if not _has_content(body):
-        raise ReleaseError("La section '## [Unreleased]' de CHANGELOG.md est vide : notez d'abord vos changements "
-                           "(ou demandez un brouillon avec /changelog).")
+        raise ReleaseError("The '## [Unreleased]' section of CHANGELOG.md is empty: note your changes first "
+                           "(or ask for a draft with /changelog).")
     body = _strip_blank_edges(_drop_empty_subsections(body))
     new = lines[:start + 1] + ["", f"## [{version}] - {date}", ""] + body + [""] + lines[end:]
     _update_links(new, version, new_tag, old_tag)
@@ -203,7 +203,7 @@ class Ctx:
         r = subprocess.run(["git", *args], cwd=self.cwd, env=self.env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         if check and r.returncode != 0:
-            raise ReleaseError(f"git {' '.join(args)} a échoué : {(r.stderr or r.stdout).strip()}")
+            raise ReleaseError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()}")
         return r.stdout.strip()
 
     def git_ok(self, *args: str) -> bool:
@@ -214,9 +214,9 @@ class Ctx:
             r = subprocess.run(["gh", *args], cwd=self.cwd, env=self.env, capture_output=True, text=True,
                                encoding="utf-8", errors="replace")
         except FileNotFoundError:
-            raise ReleaseError("la commande `gh` est introuvable")
+            raise ReleaseError("the `gh` command was not found")
         if check and r.returncode != 0:
-            raise ReleaseError(f"gh {' '.join(args)} a échoué : {(r.stderr or r.stdout).strip()}")
+            raise ReleaseError(f"gh {' '.join(args)} failed: {(r.stderr or r.stdout).strip()}")
         return r.stdout.strip()
 
 
@@ -243,7 +243,7 @@ def commits_since(ctx: Ctx, tag: Optional[str]) -> List[Commit]:
 
 
 def ci_state(ctx: Ctx, repo: str, sha: str, run_id: str) -> Tuple[str, str]:
-    """('ok'|'pending'|'failed'|'none', détail) pour le commit, sans compter ce run."""
+    """('ok'|'pending'|'failed'|'none', detail) for the commit, not counting this run."""
     pending, failed, total = [], [], 0
     out = ctx.gh("api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate",
                  "--jq", r'.check_runs[] | [.name, .status, (.conclusion // ""), (.details_url // "")] | @tsv')
@@ -269,7 +269,7 @@ def ci_state(ctx: Ctx, repo: str, sha: str, run_id: str) -> Tuple[str, str]:
         return "failed", ", ".join(failed)
     if pending:
         return "pending", ", ".join(pending)
-    return ("ok", f"{total} vérification(s)") if total else ("none", "aucune vérification sur ce commit")
+    return ("ok", f"{total} check(s)") if total else ("none", "no check on this commit")
 
 
 # --------------------------------------------------------------------------- orchestration
@@ -282,7 +282,7 @@ def parse_args(argv, env):
     e = env.get
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bump", default=e("RELEASE_BUMP") or "auto", choices=["auto", "patch", "minor", "major"])
-    p.add_argument("--version", default=e("RELEASE_VERSION") or "", help="version explicite, ex. 1.4.0 (prioritaire)")
+    p.add_argument("--version", default=e("RELEASE_VERSION") or "", help="explicit version, e.g. 1.4.0 (takes precedence)")
     p.add_argument("--changelog", default=e("RELEASE_CHANGELOG") or "CHANGELOG.md")
     p.add_argument("--tag-prefix", default=e("RELEASE_TAG_PREFIX") if e("RELEASE_TAG_PREFIX") is not None else "v")
     p.add_argument("--branch", default=e("RELEASE_BRANCH") or "")
@@ -290,13 +290,13 @@ def parse_args(argv, env):
     p.add_argument("--ci-check", default=e("RELEASE_CI_CHECK") or "required", choices=["required", "warn", "skip"])
     p.add_argument("--create-release", default=truthy(e("RELEASE_CREATE_RELEASE", "true")),
                    action=argparse.BooleanOptionalAction)
-    p.add_argument("--dispatch", default=e("RELEASE_DISPATCH") or "", help="workflows à lancer sur le tag, séparés par , ou saut de ligne")
+    p.add_argument("--dispatch", default=e("RELEASE_DISPATCH") or "", help="workflows to start on the tag, separated by commas or newlines")
     p.add_argument("--bump-command", default=e("RELEASE_BUMP_COMMAND") or "",
-                   help="commande shell exécutée avant le commit, avec $VERSION et $TAG ; les fichiers modifiés sont inclus")
+                   help="shell command run before the commit, with $VERSION and $TAG; the files it changes are included")
     p.add_argument("--date", default=e("RELEASE_DATE") or "")
     p.add_argument("--git-name", default=e("RELEASE_GIT_NAME") or "github-actions[bot]")
     p.add_argument("--git-email", default=e("RELEASE_GIT_EMAIL") or "41898282+github-actions[bot]@users.noreply.github.com")
-    p.add_argument("--skip-github", action="store_true", help="aucun appel à gh (tests locaux)")
+    p.add_argument("--skip-github", action="store_true", help="make no gh call (local tests)")
     p.add_argument("--repo-dir", default=".")
     return p.parse_args(argv)
 
@@ -307,84 +307,84 @@ def run(args, env) -> int:
     github = not args.skip_github
     repo, run_id = env.get("GITHUB_REPOSITORY", ""), env.get("GITHUB_RUN_ID", "")
 
-    # 1. garde-fous git
+    # 1. git guards
     if ctx.git("rev-parse", "--is-inside-work-tree", check=False) != "true":
-        raise ReleaseError(f"{ctx.cwd} n'est pas un dépôt git")
+        raise ReleaseError(f"{ctx.cwd} is not a git repository")
     branch = ctx.git("rev-parse", "--abbrev-ref", "HEAD")
     if branch == "HEAD":
-        raise ReleaseError("HEAD est détaché : lancez la release depuis la branche par défaut")
+        raise ReleaseError("HEAD is detached: run the release from the default branch")
     if args.branch and branch != args.branch:
-        raise ReleaseError(f"Lancée depuis '{branch}' : une release se fait depuis '{args.branch}' "
-                           f"(choisissez cette branche dans « Use workflow from »).")
+        raise ReleaseError(f"Started from '{branch}': a release is made from '{args.branch}' "
+                           f"(pick that branch in \"Use workflow from\").")
     ctx.git("fetch", "--quiet", "--tags", "origin")
     if ctx.git("status", "--porcelain", "--untracked-files=no"):
-        raise ReleaseError("L'arbre de travail a des modifications non commitées.")
+        raise ReleaseError("The working tree has uncommitted changes.")
     head = ctx.git("rev-parse", "HEAD")
     remote_head = ctx.git("rev-parse", f"origin/{branch}", check=False)
     if not remote_head:
-        raise ReleaseError(f"origin/{branch} est introuvable")
+        raise ReleaseError(f"origin/{branch} was not found")
     if head != remote_head:
         ahead, behind = ctx.git("rev-list", "--left-right", "--count", f"HEAD...origin/{branch}").split()
-        raise ReleaseError(f"'{branch}' n'est pas à jour avec origin ({ahead} commit(s) en avance, {behind} en retard) : "
-                           "quelqu'un a poussé pendant ce temps, relancez.")
+        raise ReleaseError(f"'{branch}' is not up to date with origin ({ahead} commit(s) ahead, {behind} behind): "
+                           "someone pushed in the meantime, run it again.")
 
-    # 2. dernier tag, commits, version
+    # 2. last tag, commits, version
     old_tag, cur = latest_tag(ctx, args.tag_prefix)
     if old_tag and not ctx.git_ok("merge-base", "--is-ancestor", old_tag, "HEAD"):
-        raise ReleaseError(f"Le tag {old_tag} n'est pas un ancêtre de HEAD : historique inattendu.")
+        raise ReleaseError(f"Tag {old_tag} is not an ancestor of HEAD: unexpected history.")
     commits = [c for c in commits_since(ctx, old_tag) if not c.is_release]
     if not commits:
-        raise ReleaseError(f"Aucun commit depuis {old_tag or 'le début'} : rien à publier.")
+        raise ReleaseError(f"No commit since {old_tag or 'the beginning'}: nothing to publish.")
     suggestion, why = suggest_bump(commits, cur)
     unconventional = [c for c in commits if not c.type]
     if unconventional:
-        warnings.append(f"{len(unconventional)} commit(s) sans préfixe feat:/fix:/security: — ils ne comptent pas "
-                        "pour la version suggérée.")
+        warnings.append(f"{len(unconventional)} commit(s) without a feat:/fix:/security: prefix - they do not count "
+                        "toward the suggested version.")
 
     if args.version:
         m = re.fullmatch(r"(?:" + re.escape(args.tag_prefix) + r")?(\d+)\.(\d+)\.(\d+)", args.version.strip())
         if not m:
-            raise ReleaseError(f"Version explicite invalide : '{args.version}' (attendu : 1.4.0)")
+            raise ReleaseError(f"Invalid explicit version: '{args.version}' (expected: 1.4.0)")
         new_v: Version = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
         if new_v <= cur:
-            raise ReleaseError(f"La version {fmt(new_v)} doit être supérieure à la dernière ({fmt(cur)}).")
-        how = "explicite"
+            raise ReleaseError(f"Version {fmt(new_v)} must be greater than the last one ({fmt(cur)}).")
+        how = "explicit"
     elif args.bump == "auto":
         if suggestion == "none":
-            raise ReleaseError(f"Bump 'auto' impossible : {why}. Choisissez patch, minor ou major.")
-        new_v, how = next_version(cur, suggestion), f"auto ({suggestion} : {why})"
+            raise ReleaseError(f"Bump 'auto' is not possible: {why}. Choose patch, minor or major.")
+        new_v, how = next_version(cur, suggestion), f"auto ({suggestion}: {why})"
     else:
-        new_v, how = next_version(cur, args.bump), f"{args.bump} choisi"
+        new_v, how = next_version(cur, args.bump), f"{args.bump} chosen"
         if suggestion != "none" and suggestion != args.bump:
-            warnings.append(f"Les commits suggèrent '{suggestion}' ({why}) ; vous avez choisi '{args.bump}'.")
+            warnings.append(f"The commits suggest '{suggestion}' ({why}); you chose '{args.bump}'.")
     version, tag = fmt(new_v), f"{args.tag_prefix}{fmt(new_v)}"
     if ctx.git("rev-parse", "-q", "--verify", f"refs/tags/{tag}", check=False):
-        raise ReleaseError(f"Le tag {tag} existe déjà.")
+        raise ReleaseError(f"Tag {tag} already exists.")
 
     # 3. changelog
     cl_path = os.path.join(ctx.cwd, args.changelog)
     if not os.path.isfile(cl_path):
-        raise ReleaseError(f"{args.changelog} est introuvable.")
+        raise ReleaseError(f"{args.changelog} was not found.")
     with open(cl_path, encoding="utf-8", newline="") as f:
         old_text = f.read()
     date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     new_text, notes = release_changelog(old_text, version, date, tag, old_tag)
 
     # 4. CI
-    ci_line = "non vérifiée"
+    ci_line = "not checked"
     if github and args.ci_check != "skip":
         if not repo:
-            warnings.append("GITHUB_REPOSITORY absent : CI non vérifiée.")
+            warnings.append("GITHUB_REPOSITORY is missing: CI not checked.")
         else:
             state, detail = ci_state(ctx, repo, head, run_id)
-            ci_line = f"{state} — {detail}"
+            ci_line = f"{state} - {detail}"
             if state in ("failed", "pending"):
-                msg = f"CI {'en échec' if state == 'failed' else 'encore en cours'} sur {head[:7]} : {detail}."
+                msg = f"CI {'failed' if state == 'failed' else 'still running'} on {head[:7]}: {detail}."
                 if args.ci_check == "required" and not args.dry_run:
-                    raise ReleaseError(msg + " Attendez une CI verte, ou relancez avec ci-check=warn.")
-                warnings.append(msg + (" (bloquerait une vraie release)" if args.ci_check == "required" else ""))
+                    raise ReleaseError(msg + " Wait for a green CI, or run again with ci-check=warn.")
+                warnings.append(msg + (" (would block a real release)" if args.ci_check == "required" else ""))
             elif state == "none":
-                warnings.append("Aucune CI n'a tourné sur ce commit : rien ne garantit qu'il est sain.")
+                warnings.append("No CI ran on this commit: nothing says it is sound.")
 
     # 5. plan
     plan = render_plan(old_tag, tag, how, commits, args, ci_line, warnings, notes)
@@ -394,11 +394,11 @@ def run(args, env) -> int:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(plan + "\n")
     if args.dry_run:
-        print("\nSimulation : rien n'a été écrit, commité ni poussé.")
+        print("\nDry run: nothing was written, committed or pushed.")
         set_outputs(env, version, tag, "")
         return 0
 
-    # 6. exécution
+    # 6. execution
     notes_file = os.path.join(env.get("RUNNER_TEMP") or ctx.cwd, "release-notes.md") if args.create_release else ""
     start_sha = head
     try:
@@ -408,7 +408,7 @@ def run(args, env) -> int:
             r = subprocess.run(args.bump_command, shell=True, cwd=ctx.cwd,
                                env={**ctx.env, "VERSION": version, "TAG": tag})
             if r.returncode != 0:
-                raise ReleaseError(f"La commande de bump a échoué (code {r.returncode}).")
+                raise ReleaseError(f"The bump command failed (exit code {r.returncode}).")
         ctx.git("add", "-A")
         ctx.git("commit", "--quiet", "-m", f"chore(release): {tag}")
         ctx.git("tag", "-a", tag, "-m", tag)
@@ -417,7 +417,7 @@ def run(args, env) -> int:
         ctx.git("tag", "-d", tag, check=False)
         ctx.git("reset", "--hard", start_sha, check=False)
         raise
-    print(f"\nPoussé : {branch} + {tag}")
+    print(f"\nPushed: {branch} + {tag}")
 
     if github and args.create_release:
         with open(notes_file, "w", encoding="utf-8") as f:
@@ -425,17 +425,17 @@ def run(args, env) -> int:
         try:
             ctx.gh("release", "create", tag, "--title", tag, "--notes-file", notes_file, "--verify-tag")
         except ReleaseError as e:
-            raise ReleaseError(f"Le tag {tag} est poussé mais la release GitHub n'a pas pu être créée : {e}. "
-                               f"Créez-la à la main (gh release create {tag}).")
-        print(f"Release GitHub {tag} créée.")
+            raise ReleaseError(f"Tag {tag} is pushed but the GitHub release could not be created: {e}. "
+                               f"Create it by hand (gh release create {tag}).")
+        print(f"GitHub release {tag} created.")
     if github:
         for wf in [w.strip() for w in re.split(r"[,\n]", args.dispatch) if w.strip()]:
             try:
                 ctx.gh("workflow", "run", wf, "--ref", tag)
             except ReleaseError as e:
-                raise ReleaseError(f"Le tag {tag} est poussé mais {wf} n'a pas pu être lancé : {e}. "
-                                   f"Relancez-le : gh workflow run {wf} --ref {tag}")
-            print(f"Workflow {wf} lancé sur {tag}.")
+                raise ReleaseError(f"Tag {tag} is pushed but {wf} could not be started: {e}. "
+                                   f"Start it again: gh workflow run {wf} --ref {tag}")
+            print(f"Workflow {wf} started on {tag}.")
     set_outputs(env, version, tag, notes_file)
     return 0
 
@@ -450,24 +450,24 @@ def render_plan(old_tag, tag, how, commits, args, ci_line, warnings, notes) -> s
         elif c.type:
             skipped += 1
         else:
-            groups.setdefault("Sans préfixe", []).append(c)
-    out = [f"## {'Simulation de ' if args.dry_run else ''}release {tag}", "",
-           f"- Version précédente : `{old_tag or 'aucune'}` → **`{tag}`** — bump {how}",
-           f"- Commits depuis : {len(commits)}", f"- CI : {ci_line}", f"- Changelog : `{args.changelog}`"]
+            groups.setdefault("No prefix", []).append(c)
+    out = [f"## {'Dry run of ' if args.dry_run else ''}release {tag}", "",
+           f"- Previous version: `{old_tag or 'none'}` -> **`{tag}`** - bump {how}",
+           f"- Commits since: {len(commits)}", f"- CI: {ci_line}", f"- Changelog: `{args.changelog}`"]
     if args.dispatch.strip():
-        out.append(f"- Workflows lancés après le tag : {args.dispatch.strip().replace(chr(10), ', ')}")
+        out.append(f"- Workflows started after the tag: {args.dispatch.strip().replace(chr(10), ', ')}")
     if args.bump_command:
-        out.append(f"- Commande de bump : `{args.bump_command}`")
-    out.append(f"- Release GitHub : {'oui' if args.create_release else 'non (gérée par vos workflows)'}")
+        out.append(f"- Bump command: `{args.bump_command}`")
+    out.append(f"- GitHub release: {'yes' if args.create_release else 'no (handled by your workflows)'}")
     for w in warnings:
-        out.append(f"- ⚠️ {w}")
+        out.append(f"- Warning: {w}")
     out += ["", "### Commits"]
-    for sec in ("Breaking", "Security", "Added", "Changed", "Fixed", "Sans préfixe"):
+    for sec in ("Breaking", "Security", "Added", "Changed", "Fixed", "No prefix"):
         for c in groups.get(sec, []):
             out.append(f"- **{sec}** {c.sha[:7]} {c.subject}")
     if skipped:
-        out.append(f"- _{skipped} commit(s) docs/test/ci/chore/build, hors changelog_")
-    out += ["", "### Texte de la release", "", notes.rstrip(), ""]
+        out.append(f"- _{skipped} docs/test/ci/chore/build commit(s), left out of the changelog_")
+    out += ["", "### Release text", "", notes.rstrip(), ""]
     return "\n".join(out)
 
 
@@ -483,7 +483,7 @@ def main(argv=None, env=None) -> int:
     try:
         return run(parse_args(argv, env), env)
     except ReleaseError as e:
-        print(f"::error::{e}" if env.get("GITHUB_ACTIONS") else f"ERREUR : {e}", file=sys.stderr)
+        print(f"::error::{e}" if env.get("GITHUB_ACTIONS") else f"ERROR: {e}", file=sys.stderr)
         return 1
 
 
