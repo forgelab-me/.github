@@ -7,7 +7,6 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "America/Toronto",
-  "schedule": ["after 10pm", "before 6am"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "labels": ["dependencies"],
